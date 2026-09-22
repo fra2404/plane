@@ -46,7 +46,7 @@ export const WorklogsCollapsible = observer(function WorklogsCollapsible(props: 
   } = useIssueDetail(issueServiceType);
 
   const project = getProjectById(projectId);
-  const isTimeTrackingEnabled = project ? Boolean(project.is_time_tracking_enabled) : true;
+  const isTimeTrackingEnabled = project?.is_time_tracking_enabled ?? true;
   const isCollapsibleOpen = openWidgets.includes("worklogs");
   const isProjectAdmin = allowPermissions(
     [EUserPermissions.ADMIN],
@@ -62,7 +62,9 @@ export const WorklogsCollapsible = observer(function WorklogsCollapsible(props: 
 
   useEffect(() => {
     if (!workspaceSlug || !projectId) return;
-    if (!getProjectById(projectId)) void fetchProjectDetails(workspaceSlug, projectId).catch(() => {});
+    const p = getProjectById(projectId);
+    if (!p || p.is_time_tracking_enabled === undefined)
+      void fetchProjectDetails(workspaceSlug, projectId).catch(() => {});
   }, [workspaceSlug, projectId, getProjectById, fetchProjectDetails]);
 
   const canManage = (worklog: TIssueWorklog) =>

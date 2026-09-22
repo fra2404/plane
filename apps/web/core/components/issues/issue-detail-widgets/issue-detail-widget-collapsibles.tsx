@@ -42,7 +42,9 @@ export const IssueDetailWidgetCollapsibles = observer(function IssueDetailWidget
   // where the project store may not have it) so time tracking availability is known.
   useEffect(() => {
     if (!workspaceSlug || !projectId) return;
-    if (!getProjectById(projectId)) void fetchProjectDetails(workspaceSlug, projectId).catch(() => {});
+    const p = getProjectById(projectId);
+    if (!p || p.is_time_tracking_enabled === undefined)
+      void fetchProjectDetails(workspaceSlug, projectId).catch(() => {});
   }, [workspaceSlug, projectId, getProjectById, fetchProjectDetails]);
 
   // derived values
@@ -61,9 +63,7 @@ export const IssueDetailWidgetCollapsibles = observer(function IssueDetailWidget
     (!!attachmentUploads && attachmentUploads.length > 0 && !hideWidgets?.includes("attachments"));
   const worklogs = getWorklogsByIssueId(issueId);
   const projectForTimeTracking = getProjectById(projectId);
-  const isTimeTrackingEnabled = projectForTimeTracking
-    ? Boolean(projectForTimeTracking.is_time_tracking_enabled)
-    : true;
+  const isTimeTrackingEnabled = projectForTimeTracking?.is_time_tracking_enabled ?? true;
   const shouldRenderWorklogs =
     !hideWidgets?.includes("worklogs") &&
     (isTimeTrackingEnabled || (worklogs && worklogs.length > 0) || (issue?.total_logged_time ?? 0) > 0);
