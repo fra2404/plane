@@ -33,7 +33,10 @@ export const IssueDetailWidgetActionButtons = observer(function IssueDetailWidge
   const { t } = useTranslation();
   const { getProjectById } = useProject();
   const { toggleIssueWorklogModal, setIssueWorklogData, toggleOpenWidget } = useIssueDetail(issueServiceType);
-  const isTimeTrackingEnabled = Boolean(getProjectById(projectId)?.is_time_tracking_enabled);
+  const projectForTimeTracking = getProjectById(projectId);
+  const isTimeTrackingEnabled = projectForTimeTracking
+    ? Boolean(projectForTimeTracking.is_time_tracking_enabled)
+    : true;
 
   return (
     <div className="flex flex-wrap items-center gap-2">
