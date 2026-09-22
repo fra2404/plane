@@ -60,7 +60,10 @@ export const IssueDetailWidgetCollapsibles = observer(function IssueDetailWidget
     attachmentsCount > 0 ||
     (!!attachmentUploads && attachmentUploads.length > 0 && !hideWidgets?.includes("attachments"));
   const worklogs = getWorklogsByIssueId(issueId);
-  const isTimeTrackingEnabled = Boolean(getProjectById(projectId)?.is_time_tracking_enabled);
+  const projectForTimeTracking = getProjectById(projectId);
+  const isTimeTrackingEnabled = projectForTimeTracking
+    ? Boolean(projectForTimeTracking.is_time_tracking_enabled)
+    : true;
   const shouldRenderWorklogs =
     !hideWidgets?.includes("worklogs") &&
     (isTimeTrackingEnabled || (worklogs && worklogs.length > 0) || (issue?.total_logged_time ?? 0) > 0);

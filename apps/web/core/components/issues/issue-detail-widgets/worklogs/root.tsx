@@ -46,7 +46,7 @@ export const WorklogsCollapsible = observer(function WorklogsCollapsible(props: 
   } = useIssueDetail(issueServiceType);
 
   const project = getProjectById(projectId);
-  const isTimeTrackingEnabled = Boolean(project?.is_time_tracking_enabled);
+  const isTimeTrackingEnabled = project ? Boolean(project.is_time_tracking_enabled) : true;
   const isCollapsibleOpen = openWidgets.includes("worklogs");
   const isProjectAdmin = allowPermissions(
     [EUserPermissions.ADMIN],
