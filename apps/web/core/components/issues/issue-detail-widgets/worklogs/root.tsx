@@ -31,7 +31,7 @@ export const WorklogsCollapsible = observer(function WorklogsCollapsible(props: 
   const { t } = useTranslation();
   const { data: currentUser } = useUser();
   const { allowPermissions } = useUserPermissions();
-  const { getProjectById } = useProject();
+  const { getProjectById, fetchProjectDetails } = useProject();
   const {
     openWidgets,
     toggleOpenWidget,
@@ -59,6 +59,11 @@ export const WorklogsCollapsible = observer(function WorklogsCollapsible(props: 
     if (!workspaceSlug || !projectId || !issueId) return;
     void fetchIssueWorklogs(workspaceSlug, projectId, issueId);
   }, [workspaceSlug, projectId, issueId, fetchIssueWorklogs]);
+
+  useEffect(() => {
+    if (!workspaceSlug || !projectId) return;
+    if (!getProjectById(projectId)) void fetchProjectDetails(workspaceSlug, projectId).catch(() => {});
+  }, [workspaceSlug, projectId, getProjectById, fetchProjectDetails]);
 
   const canManage = (worklog: TIssueWorklog) =>
     isProjectAdmin || worklog.actor === currentUser?.id || worklog.created_by === currentUser?.id;

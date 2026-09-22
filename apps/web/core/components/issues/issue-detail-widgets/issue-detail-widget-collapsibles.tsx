@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import React from "react";
+import React, { useEffect } from "react";
 import { observer } from "mobx-react";
 // plane imports
 import type { TIssueServiceType, TWorkItemWidgets } from "@plane/types";
@@ -37,7 +37,14 @@ export const IssueDetailWidgetCollapsibles = observer(function IssueDetailWidget
     relation: { getRelationCountByIssueId },
     worklog: { getWorklogsByIssueId },
   } = useIssueDetail(issueServiceType);
-  const { getProjectById } = useProject();
+  const { getProjectById, fetchProjectDetails } = useProject();
+  // Ensure the project is loaded (e.g. when the work item is opened from Home > Recents,
+  // where the project store may not have it) so time tracking availability is known.
+  useEffect(() => {
+    if (!workspaceSlug || !projectId) return;
+    if (!getProjectById(projectId)) void fetchProjectDetails(workspaceSlug, projectId).catch(() => {});
+  }, [workspaceSlug, projectId, getProjectById, fetchProjectDetails]);
+
   // derived values
   const issue = getIssueById(issueId);
   const subIssues = subIssuesByIssueId(issueId);
