@@ -47,9 +47,22 @@ const formatMonth = (month: string) => {
 
 const hours = (seconds: number) => (seconds / 3600).toFixed(1);
 
+// Sub-tenth residuals would render as "0.0" decimal hours; show them in
+// minutes/seconds so a still-due group never looks fully paid.
+const formatResidual = (seconds: number) => {
+  if (seconds > 0 && seconds < 360) return formatWorklogDuration(seconds);
+  return hours(seconds);
+};
+
 const paymentKey = (month: string, projectId: string, actorId: string) => `${month}|${projectId}|${actorId}`;
 
-type TPaymentDraft = { paid_at?: string; hours?: string; amount?: string; note?: string };
+type TPaymentDraft = {
+  paid_at?: string;
+  hours?: string;
+  durationSeconds?: number;
+  amount?: string;
+  note?: string;
+};
 
 const hoursToInput = (seconds: number) => {
   const value = Number((seconds / 3600).toFixed(2));
@@ -164,7 +177,15 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
     const today = new Date().toISOString().slice(0, 10);
     setPaymentNewDraft((prev) => ({
       ...prev,
-      [group.key]: { paid_at: today, hours: hoursToInput(group.residual), amount: "", note: "" },
+      [group.key]: {
+        paid_at: today,
+        hours: hoursToInput(group.residual),
+        // Keep the exact residual in seconds so saving without touching the
+        // hours field does not lose the rounding of the displayed value.
+        durationSeconds: group.residual,
+        amount: "",
+        note: "",
+      },
     }));
   };
 
@@ -181,11 +202,12 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
     if (!draft) return;
     setSavingPayment(group.key);
     try {
+      const duration = draft.durationSeconds ?? inputToSeconds(draft.hours);
       await issueService.createWorkspaceWorklogPayment(workspaceSlug, {
         project: group.row.project_id,
         actor: group.row.actor_id,
         month: group.row.month,
-        duration: inputToSeconds(draft.hours),
+        duration,
         paid_at: draft.paid_at ? draft.paid_at : null,
         amount: draft.amount === undefined || draft.amount === "" ? null : draft.amount,
         note: draft.note ?? "",
@@ -205,8 +227,12 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
     if (!draft) return;
     setSavingPayment(payment.id);
     try {
+      // Only recompute the duration when the hours field was actually edited;
+      // editing date/amount/note must not reset the payment duration.
+      const duration =
+        draft.durationSeconds ?? (draft.hours !== undefined ? inputToSeconds(draft.hours) : payment.duration);
       await issueService.updateWorkspaceWorklogPayment(workspaceSlug, payment.id, {
-        duration: inputToSeconds(draft.hours),
+        duration,
         paid_at: draft.paid_at ? draft.paid_at : null,
         amount: draft.amount === undefined || draft.amount === "" ? null : draft.amount,
         note: draft.note ?? "",
@@ -571,7 +597,7 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
                               Pagate: <span className="text-primary">{hours(group.paidDuration)}</span>
                             </span>
                             <span className={group.residual > 1 ? "font-medium text-danger-primary" : "text-tertiary"}>
-                              Da pagare: {hours(group.residual)}
+                              Da pagare: {formatResidual(group.residual)}
                             </span>
                             <button
                               type="button"
@@ -711,7 +737,11 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
                                       onChange={(event) =>
                                         setPaymentNewDraft((prev) => ({
                                           ...prev,
-                                          [group.key]: { ...prev[group.key], hours: event.target.value },
+                                          [group.key]: {
+                                            ...prev[group.key],
+                                            hours: event.target.value,
+                                            durationSeconds: undefined,
+                                          },
                                         }))
                                       }
                                       className="w-20 rounded border border-subtle bg-surface-1 px-2 py-1 text-right text-body-sm-regular text-primary outline-none"
