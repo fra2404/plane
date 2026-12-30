@@ -14,7 +14,7 @@ env:
 jobs:
   backend:
     name: Backend (api/worker/beat)
-    runs-on: ubuntu-latest
+    runs-on: arc-plane
     permissions:
       contents: read
       packages: write
@@ -83,7 +83,7 @@ jobs:
 
   frontend:
     name: Frontend (web)
-    runs-on: ubuntu-latest
+    runs-on: arc-plane
     permissions:
       contents: read
       packages: write
@@ -130,7 +130,7 @@ jobs:
 
   admin:
     name: Admin (god-mode)
-    runs-on: ubuntu-latest
+    runs-on: arc-plane
     permissions:
       contents: read
       packages: write
@@ -175,7 +175,7 @@ jobs:
 
   space:
     name: Space
-    runs-on: ubuntu-latest
+    runs-on: arc-plane
     permissions:
       contents: read
       packages: write
@@ -220,7 +220,7 @@ jobs:
 
   discord:
     name: Discord bot
-    runs-on: ubuntu-latest
+    runs-on: arc-plane
     permissions:
       contents: read
       packages: write
