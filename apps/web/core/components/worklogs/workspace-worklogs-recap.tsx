@@ -54,6 +54,10 @@ const formatResidual = (seconds: number) => {
   return hours(seconds);
 };
 
+// Residuals under one minute come from decimal-hour rounding (e.g. 2.33h
+// instead of 2h20m) and should not keep a group in "Da pagare".
+const RESIDUAL_TOLERANCE_SECONDS = 60;
+
 const paymentKey = (month: string, projectId: string, actorId: string) => `${month}|${projectId}|${actorId}`;
 
 type TPaymentDraft = {
@@ -406,7 +410,9 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
           // oxlint-disable-next-line unicorn/no-array-sort
           .sort((a, b) => (a.paid_at ?? "").localeCompare(b.paid_at ?? ""));
         const paidDuration = row.paid_duration ?? 0;
-        return { key, row, payments, paidDuration, residual: Math.max(0, row.duration - paidDuration) };
+        const rawResidual = Math.max(0, row.duration - paidDuration);
+        const residual = rawResidual <= RESIDUAL_TOLERANCE_SECONDS ? 0 : rawResidual;
+        return { key, row, payments, paidDuration, residual };
       });
   }, [summary?.monthly_project_user_totals, summary?.payments]);
 
