@@ -16,7 +16,9 @@ import type {
   TWorkspaceWorklogLogParams,
   TWorkspaceWorklogMonthProjectUserTotal,
   TWorkspaceWorklogSummary,
+  TWorkspaceWorklogUserTotal,
   TWorklogPayment,
+  TWorklogPaymentKind,
 } from "@plane/types";
 import { formatWorklogDuration } from "@plane/utils";
 // components
@@ -25,6 +27,7 @@ import { PageHead } from "@/components/core/page-title";
 // services
 import { IntranetService } from "@/services/intranet.service";
 import { IssueService } from "@/services/issue";
+import { WorkspaceService } from "@/services/workspace.service";
 // hooks
 import { useUserPermissions } from "@/hooks/store/user";
 import { useProject } from "@/hooks/store/use-project";
@@ -32,6 +35,7 @@ import { useWorkspace } from "@/hooks/store/use-workspace";
 
 const issueService = new IssueService();
 const intranetService = new IntranetService();
+const workspaceService = new WorkspaceService();
 
 const monthEnd = (month: string) => {
   const [year, monthNumber] = month.split("-").map(Number);
@@ -64,6 +68,7 @@ type TPaymentDraft = {
   paid_at?: string;
   hours?: string;
   durationSeconds?: number;
+  kind?: TWorklogPaymentKind;
   amount?: string;
   note?: string;
 };
@@ -92,6 +97,7 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
   const [paymentEditDraft, setPaymentEditDraft] = useState<Record<string, TPaymentDraft>>({});
   const [paymentNewDraft, setPaymentNewDraft] = useState<Record<string, TPaymentDraft>>({});
   const [savingPayment, setSavingPayment] = useState<string | null>(null);
+  const [savingSettlementFlag, setSavingSettlementFlag] = useState<string | null>(null);
   const [logEntries, setLogEntries] = useState<TWorkspaceWorklogLogEntry[]>([]);
   const [logMeta, setLogMeta] = useState<{ total: number; duration: number }>({ total: 0, duration: 0 });
   const [logLoading, setLogLoading] = useState(false);
@@ -136,6 +142,48 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
     }
   };
 
+  const refreshSummaries = async () => {
+    if (!workspaceSlug || !canAdmin) return;
+    const params =
+      selectedMonth === "all" ? undefined : { date_from: `${selectedMonth}-01`, date_to: monthEnd(selectedMonth) };
+    try {
+      const [filtered, full] = await Promise.all([
+        issueService.fetchWorkspaceWorklogSummary(workspaceSlug, params),
+        issueService.fetchWorkspaceWorklogSummary(workspaceSlug),
+      ]);
+      setSummary(filtered);
+      setOverview(full);
+    } catch {
+      setHasError(true);
+    }
+  };
+
+  const toggleProjectUnpaid = async (projectId: string, isUnpaid: boolean) => {
+    if (!workspaceSlug) return;
+    setSavingSettlementFlag(`project:${projectId}`);
+    try {
+      await updateProject(workspaceSlug, projectId, { is_unpaid: isUnpaid });
+      await refreshSummaries();
+    } catch {
+      setToast({ type: TOAST_TYPE.ERROR, title: "Errore", message: "Flag non retribuito non salvato." });
+    } finally {
+      setSavingSettlementFlag(null);
+    }
+  };
+
+  const toggleMemberUnpaid = async (item: TWorkspaceWorklogUserTotal, isUnpaid: boolean) => {
+    if (!workspaceSlug || !item.workspace_member_id) return;
+    setSavingSettlementFlag(`member:${item.workspace_member_id}`);
+    try {
+      await workspaceService.updateWorkspaceMember(workspaceSlug, item.workspace_member_id, { is_unpaid: isUnpaid });
+      await refreshSummaries();
+    } catch {
+      setToast({ type: TOAST_TYPE.ERROR, title: "Errore", message: "Flag non retribuito non salvato." });
+    } finally {
+      setSavingSettlementFlag(null);
+    }
+  };
+
   const saveBudget = async (projectId: string, budgetMonths: Record<string, number> | null | undefined) => {
     if (!workspaceSlug) return;
     const draft = budgetDraft[projectId] ?? {};
@@ -177,7 +225,7 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
     }
   };
 
-  const startNewPayment = (group: { key: string; residual: number }) => {
+  const startNewPayment = (group: { key: string; residual: number }, kind: TWorklogPaymentKind = "payment") => {
     const today = new Date().toISOString().slice(0, 10);
     setPaymentNewDraft((prev) => ({
       ...prev,
@@ -187,6 +235,7 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
         // Keep the exact residual in seconds so saving without touching the
         // hours field does not lose the rounding of the displayed value.
         durationSeconds: group.residual,
+        kind,
         amount: "",
         note: "",
       },
@@ -207,13 +256,16 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
     setSavingPayment(group.key);
     try {
       const duration = draft.durationSeconds ?? inputToSeconds(draft.hours);
+      const kind = draft.kind ?? "payment";
+      const isUnpaid = kind === "unpaid";
       await issueService.createWorkspaceWorklogPayment(workspaceSlug, {
         project: group.row.project_id,
         actor: group.row.actor_id,
         month: group.row.month,
+        kind,
         duration,
         paid_at: draft.paid_at ? draft.paid_at : null,
-        amount: draft.amount === undefined || draft.amount === "" ? null : draft.amount,
+        amount: isUnpaid || draft.amount === undefined || draft.amount === "" ? null : draft.amount,
         note: draft.note ?? "",
       });
       cancelNewPayment(group.key);
@@ -235,11 +287,14 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
       // editing date/amount/note must not reset the payment duration.
       const duration =
         draft.durationSeconds ?? (draft.hours !== undefined ? inputToSeconds(draft.hours) : payment.duration);
+      const paidAt = draft.paid_at === undefined ? payment.paid_at : draft.paid_at || null;
+      const amount = draft.amount === undefined ? payment.amount : draft.amount === "" ? null : draft.amount;
+      const note = draft.note === undefined ? payment.note : draft.note;
       await issueService.updateWorkspaceWorklogPayment(workspaceSlug, payment.id, {
         duration,
-        paid_at: draft.paid_at ? draft.paid_at : null,
-        amount: draft.amount === undefined || draft.amount === "" ? null : draft.amount,
-        note: draft.note ?? "",
+        paid_at: paidAt,
+        amount,
+        note,
       });
       setPaymentEditDraft((prev) => {
         const next = { ...prev };
@@ -410,9 +465,10 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
           // oxlint-disable-next-line unicorn/no-array-sort
           .sort((a, b) => (a.paid_at ?? "").localeCompare(b.paid_at ?? ""));
         const paidDuration = row.paid_duration ?? 0;
-        const rawResidual = Math.max(0, row.duration - paidDuration);
+        const isUnpaid = Boolean(row.project_is_unpaid || row.actor_is_unpaid);
+        const rawResidual = isUnpaid ? 0 : Math.max(0, row.duration - paidDuration);
         const residual = rawResidual <= RESIDUAL_TOLERANCE_SECONDS ? 0 : rawResidual;
-        return { key, row, payments, paidDuration, residual };
+        return { key, row, payments, paidDuration, residual, isUnpaid };
       });
   }, [summary?.monthly_project_user_totals, summary?.payments]);
 
@@ -600,18 +656,32 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
                               Ore: <span className="text-primary">{hours(group.row.duration)}</span>
                             </span>
                             <span className="text-tertiary">
-                              Pagate: <span className="text-primary">{hours(group.paidDuration)}</span>
+                              {group.isUnpaid ? "Non retribuite" : "Pagate"}:{" "}
+                              <span className="text-primary">
+                                {hours(group.isUnpaid ? group.row.duration : group.paidDuration)}
+                              </span>
                             </span>
                             <span className={group.residual > 1 ? "font-medium text-danger-primary" : "text-tertiary"}>
                               Da pagare: {formatResidual(group.residual)}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => startNewPayment(group)}
-                              className="rounded bg-accent-primary px-2 py-1 text-11 text-white"
-                            >
-                              + Pagamento
-                            </button>
+                            {!group.isUnpaid && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => startNewPayment(group)}
+                                  className="rounded bg-accent-primary px-2 py-1 text-11 text-white"
+                                >
+                                  + Pagamento
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => startNewPayment(group, "unpaid")}
+                                  className="rounded border border-subtle px-2 py-1 text-11 text-secondary"
+                                >
+                                  + Non retribuito
+                                </button>
+                              </>
+                            )}
                           </div>
                         </div>
                         <div className="overflow-hidden rounded border border-subtle">
@@ -633,6 +703,7 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
                                 const amountValue = draft.amount ?? payment.amount ?? "";
                                 const noteValue = draft.note ?? payment.note ?? "";
                                 const dirty = Object.keys(draft).length > 0;
+                                const isUnpaidEntry = (payment.kind ?? "payment") === "unpaid";
                                 return (
                                   <tr key={payment.id} className="border-t border-subtle">
                                     <td className="px-3 py-1.5">
@@ -664,20 +735,24 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
                                       />
                                     </td>
                                     <td className="px-3 py-1.5">
-                                      <input
-                                        type="number"
-                                        step="0.01"
-                                        min="0"
-                                        placeholder="—"
-                                        value={amountValue}
-                                        onChange={(event) =>
-                                          setPaymentEditDraft((prev) => ({
-                                            ...prev,
-                                            [payment.id]: { ...prev[payment.id], amount: event.target.value },
-                                          }))
-                                        }
-                                        className="w-24 rounded border border-subtle bg-surface-1 px-2 py-1 text-right text-body-sm-regular text-primary outline-none"
-                                      />
+                                      {isUnpaidEntry ? (
+                                        <span className="text-body-xs-regular text-tertiary">Non retribuito</span>
+                                      ) : (
+                                        <input
+                                          type="number"
+                                          step="0.01"
+                                          min="0"
+                                          placeholder="—"
+                                          value={amountValue}
+                                          onChange={(event) =>
+                                            setPaymentEditDraft((prev) => ({
+                                              ...prev,
+                                              [payment.id]: { ...prev[payment.id], amount: event.target.value },
+                                            }))
+                                          }
+                                          className="w-24 rounded border border-subtle bg-surface-1 px-2 py-1 text-right text-body-sm-regular text-primary outline-none"
+                                        />
+                                      )}
                                     </td>
                                     <td className="px-3 py-1.5">
                                       <input
@@ -754,20 +829,24 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
                                     />
                                   </td>
                                   <td className="px-3 py-1.5">
-                                    <input
-                                      type="number"
-                                      step="0.01"
-                                      min="0"
-                                      placeholder="—"
-                                      value={newDraft.amount ?? ""}
-                                      onChange={(event) =>
-                                        setPaymentNewDraft((prev) => ({
-                                          ...prev,
-                                          [group.key]: { ...prev[group.key], amount: event.target.value },
-                                        }))
-                                      }
-                                      className="w-24 rounded border border-subtle bg-surface-1 px-2 py-1 text-right text-body-sm-regular text-primary outline-none"
-                                    />
+                                    {newDraft.kind === "unpaid" ? (
+                                      <span className="text-body-xs-regular text-tertiary">Non retribuito</span>
+                                    ) : (
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        placeholder="—"
+                                        value={newDraft.amount ?? ""}
+                                        onChange={(event) =>
+                                          setPaymentNewDraft((prev) => ({
+                                            ...prev,
+                                            [group.key]: { ...prev[group.key], amount: event.target.value },
+                                          }))
+                                        }
+                                        className="w-24 rounded border border-subtle bg-surface-1 px-2 py-1 text-right text-body-sm-regular text-primary outline-none"
+                                      />
+                                    )}
                                   </td>
                                   <td className="px-3 py-1.5">
                                     <input
@@ -946,7 +1025,8 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
               <h5 className="pb-2 text-body-sm-medium text-secondary">Per progetto (budget ore)</h5>
               <p className="pb-2 text-body-xs-regular text-tertiary">
                 Budget generale del progetto; selezionando un mese puoi impostare un budget specifico che ha priorità su
-                quello generale.
+                quello generale. Spunta &quot;Non retribuito&quot; per i progetti interni: le ore non risultano da
+                pagare.
               </p>
               {projectTotals.length === 0 ? (
                 <p className="py-2 text-body-sm-regular text-tertiary">{t("activity_empty_state.no_worklogs")}</p>
@@ -957,6 +1037,7 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
                       <tr>
                         <th className="px-3 py-2 font-medium">Progetto</th>
                         <th className="px-3 py-2 font-medium">Cliente</th>
+                        <th className="px-3 py-2 text-center font-medium">Non retribuito</th>
                         <th className="px-3 py-2 text-right font-medium">Budget gen. (h)</th>
                         {selectedMonth !== "all" && (
                           <th className="px-3 py-2 text-right font-medium">Budget mese (h)</th>
@@ -994,6 +1075,15 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
                                   </option>
                                 ))}
                               </select>
+                            </td>
+                            <td className="px-3 py-2 text-center">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(item.is_unpaid)}
+                                disabled={savingSettlementFlag === `project:${projectId}`}
+                                onChange={(event) => void toggleProjectUnpaid(projectId, event.target.checked)}
+                                aria-label={`Progetto ${item.project_name} non retribuito`}
+                              />
                             </td>
                             <td className="px-3 py-2 text-right">
                               <input
@@ -1050,6 +1140,10 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
 
             <div className={activeTab === "members" ? "" : "hidden"}>
               <h5 className="pb-2 text-body-sm-medium text-secondary">{t("common.members")}</h5>
+              <p className="pb-2 text-body-xs-regular text-tertiary">
+                Spunta &quot;Non retribuito&quot; per i soci o i membri che non percepiscono compensi: le loro ore non
+                risultano da pagare.
+              </p>
               {userTotals.length === 0 ? (
                 <p className="py-2 text-body-sm-regular text-tertiary">{t("activity_empty_state.no_worklogs")}</p>
               ) : (
@@ -1060,6 +1154,7 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
                         <th className="px-3 py-2 font-medium">{t("common.members")}</th>
                         <th className="px-3 py-2 font-medium">{t("common.worklogs")}</th>
                         <th className="px-3 py-2 text-right font-medium">{t("common.duration")}</th>
+                        <th className="px-3 py-2 text-center font-medium">Non retribuito</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1071,6 +1166,18 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
                           <td className="px-3 py-2 text-secondary">{item.worklog_count}</td>
                           <td className="px-3 py-2 text-right font-medium text-primary">
                             {formatWorklogDuration(item.duration)}
+                          </td>
+                          <td className="px-3 py-2 text-center">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(item.is_unpaid)}
+                              disabled={
+                                !item.workspace_member_id ||
+                                savingSettlementFlag === `member:${item.workspace_member_id}`
+                              }
+                              onChange={(event) => void toggleMemberUnpaid(item, event.target.checked)}
+                              aria-label={`Membro ${item.actor_detail?.display_name ?? ""} non retribuito`}
+                            />
                           </td>
                         </tr>
                       ))}

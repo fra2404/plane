@@ -55,6 +55,8 @@ export type TWorkspaceWorklogSummaryRow = {
 export type TWorkspaceWorklogUserTotal = {
   actor_id: string | null;
   actor_detail: IUserLite | null;
+  workspace_member_id?: string | null;
+  is_unpaid?: boolean;
   duration: number;
   worklog_count: number;
 };
@@ -75,7 +77,11 @@ export type TWorkspaceWorklogMonthProjectUserTotal = TWorkspaceWorklogMonthUserT
   project_name: string;
   paid_duration?: number;
   paid_amount?: string;
+  project_is_unpaid?: boolean;
+  actor_is_unpaid?: boolean;
 };
+
+export type TWorklogPaymentKind = "payment" | "unpaid";
 
 export type TWorklogPayment = {
   id: string;
@@ -83,6 +89,7 @@ export type TWorklogPayment = {
   actor_id: string | null;
   actor_detail: IUserLite | null;
   month: string;
+  kind?: TWorklogPaymentKind;
   duration: number;
   paid_at: string | null;
   amount: string | null;
@@ -93,6 +100,7 @@ export type TWorklogPaymentPayload = {
   project: string;
   actor: string;
   month: string;
+  kind?: TWorklogPaymentKind;
   duration?: number;
   paid_at?: string | null;
   amount?: string | null;
@@ -113,6 +121,7 @@ export type TWorkspaceWorklogSummary = {
     project_name: string;
     budget_hours: number | null;
     budget_months?: Record<string, number> | null;
+    is_unpaid?: boolean;
     duration: number;
     worklog_count: number;
   }[];

@@ -72,6 +72,7 @@ class WorklogPaymentSerializer(BaseSerializer):
             "actor",
             "actor_detail",
             "month",
+            "kind",
             "duration",
             "amount",
             "paid_at",
@@ -87,6 +88,12 @@ class WorklogPaymentSerializer(BaseSerializer):
         value = (value or "").strip()
         if not re.match(r"^\d{4}-\d{2}$", value):
             raise serializers.ValidationError("Month must be in YYYY-MM format.")
+        return value
+
+    def validate_kind(self, value):
+        valid = {choice[0] for choice in WorklogPayment.KIND_CHOICES}
+        if value not in valid:
+            raise serializers.ValidationError("Kind must be 'payment' or 'unpaid'.")
         return value
 
     def validate_duration(self, value):

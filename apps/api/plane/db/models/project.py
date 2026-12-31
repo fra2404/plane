@@ -96,6 +96,8 @@ class Project(BaseModel):
     page_view = models.BooleanField(default=True)
     intake_view = models.BooleanField(default=False)
     is_time_tracking_enabled = models.BooleanField(default=True)
+    # Internal projects whose logged hours are not payable.
+    is_unpaid = models.BooleanField(default=False)
     budget_hours = models.FloatField(null=True, blank=True)
     # Optional monthly overrides: {"2026-09": 80, "2026-10": 60}
     budget_months = models.JSONField(default=dict, blank=True)

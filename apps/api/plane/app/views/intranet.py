@@ -257,7 +257,9 @@ class IntranetClientViewSet(BaseViewSet):
             "total"
         ] or 0
         total_paid_amount = WorklogPayment.objects.filter(
-            project__in=projects, deleted_at__isnull=True
+            project__in=projects,
+            deleted_at__isnull=True,
+            kind=WorklogPayment.KIND_PAYMENT,
         ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
         notes = ClientNote.objects.filter(client=obj).select_related("author")
         data = IntranetClientSerializer(obj).data
@@ -685,7 +687,11 @@ class ProjectsMarginEndpoint(BaseAPIView):
         }
         paid = {
             row["project_id"]: row["total"]
-            for row in WorklogPayment.objects.filter(project__in=projects, deleted_at__isnull=True)
+            for row in WorklogPayment.objects.filter(
+                project__in=projects,
+                deleted_at__isnull=True,
+                kind=WorklogPayment.KIND_PAYMENT,
+            )
             .values("project_id")
             .annotate(total=Sum("amount"))
         }

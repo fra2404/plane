@@ -60,7 +60,15 @@ class WorklogPayment(ProjectBaseModel):
         on_delete=models.CASCADE,
         related_name="worklog_payments",
     )
+    KIND_PAYMENT = "payment"
+    KIND_UNPAID = "unpaid"
+    KIND_CHOICES = (
+        (KIND_PAYMENT, "Payment"),
+        (KIND_UNPAID, "Unpaid"),
+    )
+
     month = models.CharField(max_length=7, verbose_name="Month (YYYY-MM)")
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES, default=KIND_PAYMENT)
     duration = models.PositiveIntegerField(default=0, verbose_name="Duration covered (seconds)")
     amount = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     paid_at = models.DateField(null=True, blank=True)

@@ -438,13 +438,19 @@ class WorkspaceWorklogSummaryEndpoint(BaseAPIView):
 
         monthly_project_user_rows = list(
             worklogs.annotate(month=TruncMonth("logged_at"))
-            .values("month", "project_id", "project__name", "actor_id")
+            .values("month", "project_id", "project__name", "project__is_unpaid", "actor_id")
             .annotate(duration=Sum("duration"), worklog_count=Count("id"))
             .order_by("-month", "project__name")
         )
 
         project_rows = list(
-            worklogs.values("project_id", "project__name", "project__budget_hours", "project__budget_months")
+            worklogs.values(
+                "project_id",
+                "project__name",
+                "project__budget_hours",
+                "project__budget_months",
+                "project__is_unpaid",
+            )
             .annotate(duration=Sum("duration"), worklog_count=Count("id"))
             .order_by("-duration")
         )
@@ -453,6 +459,11 @@ class WorkspaceWorklogSummaryEndpoint(BaseAPIView):
         actor_ids |= {row["actor_id"] for row in user_totals_rows if row["actor_id"]}
         actor_ids |= {row["actor_id"] for row in monthly_user_rows if row["actor_id"]}
         actors = {user.id: UserLiteSerializer(user).data for user in User.objects.filter(id__in=actor_ids)}
+        workspace_members = {
+            str(member.member_id): member
+            for member in WorkspaceMember.objects.filter(workspace__slug=slug, is_active=True)
+        }
+        unpaid_actor_ids = {member_id for member_id, member in workspace_members.items() if member.is_unpaid}
 
         results = [
             {
@@ -468,15 +479,20 @@ class WorkspaceWorklogSummaryEndpoint(BaseAPIView):
             for row in rows
         ]
 
-        user_totals = [
-            {
-                "actor_id": str(row["actor_id"]) if row["actor_id"] else None,
-                "actor_detail": actors.get(row["actor_id"]),
-                "duration": row["duration"] or 0,
-                "worklog_count": row["worklog_count"],
-            }
-            for row in user_totals_rows
-        ]
+        user_totals = []
+        for row in user_totals_rows:
+            actor_key = str(row["actor_id"]) if row["actor_id"] else None
+            workspace_member = workspace_members.get(actor_key) if actor_key else None
+            user_totals.append(
+                {
+                    "actor_id": actor_key,
+                    "actor_detail": actors.get(row["actor_id"]),
+                    "workspace_member_id": str(workspace_member.id) if workspace_member else None,
+                    "is_unpaid": bool(workspace_member.is_unpaid) if workspace_member else False,
+                    "duration": row["duration"] or 0,
+                    "worklog_count": row["worklog_count"],
+                }
+            )
 
         monthly_totals = [
             {
@@ -517,7 +533,7 @@ class WorkspaceWorklogSummaryEndpoint(BaseAPIView):
             key = (str(payment.project_id), str(payment.actor_id), payment.month)
             bucket = paid_by_key.setdefault(key, {"duration": 0, "amount": Decimal("0")})
             bucket["duration"] += payment.duration or 0
-            if payment.amount is not None:
+            if payment.kind == WorklogPayment.KIND_PAYMENT and payment.amount is not None:
                 bucket["amount"] += payment.amount
 
         payments = [
@@ -527,6 +543,7 @@ class WorkspaceWorklogSummaryEndpoint(BaseAPIView):
                 "actor_id": str(payment.actor_id) if payment.actor_id else None,
                 "actor_detail": actors.get(payment.actor_id) or UserLiteSerializer(payment.actor).data,
                 "month": payment.month,
+                "kind": payment.kind,
                 "duration": payment.duration or 0,
                 "paid_at": payment.paid_at.isoformat() if payment.paid_at else None,
                 "amount": str(payment.amount) if payment.amount is not None else None,
@@ -554,6 +571,8 @@ class WorkspaceWorklogSummaryEndpoint(BaseAPIView):
                     "worklog_count": row["worklog_count"],
                     "paid_duration": paid["duration"] if paid else 0,
                     "paid_amount": str(paid["amount"]) if paid else "0",
+                    "project_is_unpaid": bool(row.get("project__is_unpaid")),
+                    "actor_is_unpaid": bool(actor_key and actor_key in unpaid_actor_ids),
                 }
             )
 
@@ -565,6 +584,7 @@ class WorkspaceWorklogSummaryEndpoint(BaseAPIView):
                 "project_name": row["project__name"],
                 "budget_hours": row["project__budget_hours"],
                 "budget_months": row["project__budget_months"] or {},
+                "is_unpaid": bool(row.get("project__is_unpaid")),
                 "duration": row["duration"] or 0,
                 "worklog_count": row["worklog_count"],
             }
