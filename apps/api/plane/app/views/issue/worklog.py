@@ -311,7 +311,7 @@ class WorkspaceWorklogLogEndpoint(BaseAPIView):
         worklogs = IssueWorklog.objects.filter(
             workspace__slug=slug,
             project__archived_at__isnull=True,
-        ).select_related("actor", "project", "issue")
+        ).select_related("actor", "actor__avatar_asset", "project", "issue")
 
         project_id = request.GET.get("project_id")
         if project_id:
@@ -393,7 +393,7 @@ class WorkspaceWorklogSummaryEndpoint(BaseAPIView):
                 project__project_projectmember__is_active=True,
                 project__archived_at__isnull=True,
             )
-            .select_related("actor", "project", "issue")
+            .select_related("actor", "actor__avatar_asset", "project", "issue")
             .distinct()
         )
 
@@ -458,7 +458,10 @@ class WorkspaceWorklogSummaryEndpoint(BaseAPIView):
         actor_ids = {row["actor_id"] for row in rows if row["actor_id"]}
         actor_ids |= {row["actor_id"] for row in user_totals_rows if row["actor_id"]}
         actor_ids |= {row["actor_id"] for row in monthly_user_rows if row["actor_id"]}
-        actors = {user.id: UserLiteSerializer(user).data for user in User.objects.filter(id__in=actor_ids)}
+        actors = {
+            user.id: UserLiteSerializer(user).data
+            for user in User.objects.filter(id__in=actor_ids).select_related("avatar_asset")
+        }
         workspace_members = {
             str(member.member_id): member
             for member in WorkspaceMember.objects.filter(workspace__slug=slug, is_active=True)
@@ -614,7 +617,9 @@ class WorklogPaymentViewSet(BaseViewSet):
     serializer_class = WorklogPaymentSerializer
 
     def get_queryset(self):
-        return WorklogPayment.objects.filter(workspace__slug=self.kwargs.get("slug")).select_related("actor")
+        return WorklogPayment.objects.filter(workspace__slug=self.kwargs.get("slug")).select_related(
+            "actor", "actor__avatar_asset"
+        )
 
     @allow_permission([ROLE.ADMIN], level="WORKSPACE")
     def list(self, request, slug):
