@@ -80,6 +80,57 @@ const hoursToInput = (seconds: number) => {
 
 const inputToSeconds = (value: string | undefined) => Math.round((Number(value) || 0) * 3600);
 
+type TMemberMultiSelectOption = { id: string; label: string };
+
+function MemberMultiSelect({
+  options,
+  value,
+  onChange,
+}: {
+  options: TMemberMultiSelectOption[];
+  value: string[];
+  onChange: (value: string[]) => void;
+}) {
+  const label =
+    value.length === 0
+      ? "Tutti i membri"
+      : value.length === 1
+        ? (options.find((option) => option.id === value[0])?.label ?? "1 membro selezionato")
+        : `${value.length} membri selezionati`;
+
+  return (
+    <details className="relative">
+      <summary className="flex cursor-pointer list-none items-center gap-1 rounded-md border border-subtle bg-surface-1 px-2.5 py-1.5 text-body-sm-regular text-primary outline-none [&::-webkit-details-marker]:hidden">
+        {label}
+        <span className="text-10 text-tertiary">▾</span>
+      </summary>
+      <div className="shadow-lg absolute left-0 z-30 mt-1 max-h-64 w-64 overflow-y-auto rounded-md border border-subtle bg-surface-1 p-2">
+        <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-body-sm-regular text-primary hover:bg-surface-2">
+          <input type="checkbox" checked={value.length === 0} onChange={() => onChange([])} />
+          Tutti i membri
+        </label>
+        <div className="my-1 border-t border-subtle" />
+        {options.map((option) => {
+          const checked = value.includes(option.id);
+          return (
+            <label
+              key={option.id}
+              className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-body-sm-regular text-primary hover:bg-surface-2"
+            >
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={() => onChange(checked ? value.filter((id) => id !== option.id) : [...value, option.id])}
+              />
+              <span className="truncate">{option.label}</span>
+            </label>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
+
 export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap() {
   const { workspaceSlug } = useParams();
   const { t } = useTranslation();
@@ -102,17 +153,17 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
   const [logMeta, setLogMeta] = useState<{ total: number; duration: number }>({ total: 0, duration: 0 });
   const [logLoading, setLogLoading] = useState(false);
   const [logFilters, setLogFilters] = useState<{
-    actor_id: string;
+    actor_ids: string[];
     project_id: string;
     date_from: string;
     date_to: string;
-  }>({ actor_id: "", project_id: "", date_from: "", date_to: "" });
+  }>({ actor_ids: [], project_id: "", date_from: "", date_to: "" });
   const [clients, setClients] = useState<{ id: string; name: string }[]>([]);
   const [activeTab, setActiveTab] = useState<"summary" | "payments" | "log" | "projects" | "members" | "workitems">(
     "payments"
   );
   const [paymentFilter, setPaymentFilter] = useState<"all" | "due" | "paid">("due");
-  const [paymentActorId, setPaymentActorId] = useState("");
+  const [paymentActorIds, setPaymentActorIds] = useState<string[]>([]);
   const [paymentProjectId, setPaymentProjectId] = useState("");
   const [logSort, setLogSort] = useState<{
     key: "logged_at" | "actor" | "project" | "issue" | "duration";
@@ -376,7 +427,7 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
     let isActive = true;
     setLogLoading(true);
     const params: TWorkspaceWorklogLogParams = { limit: 1000 };
-    if (logFilters.actor_id) params.actor_id = logFilters.actor_id;
+    if (logFilters.actor_ids.length > 0) params.actor_ids = logFilters.actor_ids.join(",");
     if (logFilters.project_id) params.project_id = logFilters.project_id;
     if (logFilters.date_from) params.date_from = logFilters.date_from;
     if (logFilters.date_to) params.date_to = logFilters.date_to;
@@ -404,6 +455,16 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
 
   const pageTitle = currentWorkspace?.name ? `${currentWorkspace.name} - Worklogs` : undefined;
   const userTotals = summary?.user_totals ?? [];
+  const memberOptions = Array.from(
+    new Map(
+      userTotals
+        .filter((item) => item.actor_id)
+        .map((item) => [
+          item.actor_id as string,
+          { id: item.actor_id as string, label: item.actor_detail?.display_name ?? t("unknown_user") },
+        ])
+    ).values()
+  );
   const rows = summary?.results ?? [];
   const months = overview?.monthly_totals ?? summary?.monthly_totals ?? [];
   const projectClientId = (projectId: string) => getProjectById(projectId)?.client ?? "";
@@ -476,11 +537,11 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
     return paymentGroups.filter((group) => {
       if (paymentFilter === "due" && group.residual <= 0) return false;
       if (paymentFilter === "paid" && group.residual > 0) return false;
-      if (paymentActorId && group.row.actor_id !== paymentActorId) return false;
+      if (paymentActorIds.length > 0 && !paymentActorIds.includes(group.row.actor_id ?? "")) return false;
       if (paymentProjectId && group.row.project_id !== paymentProjectId) return false;
       return true;
     });
-  }, [paymentGroups, paymentFilter, paymentActorId, paymentProjectId]);
+  }, [paymentGroups, paymentFilter, paymentActorIds, paymentProjectId]);
 
   return (
     <>
@@ -606,18 +667,7 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
                     {option.label}
                   </button>
                 ))}
-                <select
-                  value={paymentActorId}
-                  onChange={(event) => setPaymentActorId(event.target.value)}
-                  className="rounded-md border border-subtle bg-surface-1 px-2.5 py-1.5 text-body-sm-regular text-primary outline-none"
-                >
-                  <option value="">Tutti i membri</option>
-                  {(summary?.user_totals ?? []).map((item) => (
-                    <option key={item.actor_id ?? ""} value={item.actor_id ?? ""}>
-                      {item.actor_detail?.display_name ?? t("unknown_user")}
-                    </option>
-                  ))}
-                </select>
+                <MemberMultiSelect options={memberOptions} value={paymentActorIds} onChange={setPaymentActorIds} />
                 <select
                   value={paymentProjectId}
                   onChange={(event) => setPaymentProjectId(event.target.value)}
@@ -915,18 +965,11 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2 pb-3">
-                <select
-                  value={logFilters.actor_id}
-                  onChange={(event) => setLogFilters((prev) => ({ ...prev, actor_id: event.target.value }))}
-                  className="rounded-md border border-subtle bg-surface-1 px-2.5 py-1.5 text-body-sm-regular text-primary outline-none"
-                >
-                  <option value="">Tutti i membri</option>
-                  {(summary?.user_totals ?? []).map((item) => (
-                    <option key={item.actor_id ?? ""} value={item.actor_id ?? ""}>
-                      {item.actor_detail?.display_name ?? t("unknown_user")}
-                    </option>
-                  ))}
-                </select>
+                <MemberMultiSelect
+                  options={memberOptions}
+                  value={logFilters.actor_ids}
+                  onChange={(actor_ids) => setLogFilters((prev) => ({ ...prev, actor_ids }))}
+                />
                 <select
                   value={logFilters.project_id}
                   onChange={(event) => setLogFilters((prev) => ({ ...prev, project_id: event.target.value }))}
@@ -951,10 +994,13 @@ export const WorkspaceWorklogsRecap = observer(function WorkspaceWorklogsRecap()
                   onChange={(event) => setLogFilters((prev) => ({ ...prev, date_to: event.target.value }))}
                   className="rounded-md border border-subtle bg-surface-1 px-2.5 py-1.5 text-body-sm-regular text-primary outline-none"
                 />
-                {(logFilters.actor_id || logFilters.project_id || logFilters.date_from || logFilters.date_to) && (
+                {(logFilters.actor_ids.length > 0 ||
+                  logFilters.project_id ||
+                  logFilters.date_from ||
+                  logFilters.date_to) && (
                   <button
                     type="button"
-                    onClick={() => setLogFilters({ actor_id: "", project_id: "", date_from: "", date_to: "" })}
+                    onClick={() => setLogFilters({ actor_ids: [], project_id: "", date_from: "", date_to: "" })}
                     className="rounded border border-subtle px-2 py-1 text-11 text-secondary"
                   >
                     Azzera filtri

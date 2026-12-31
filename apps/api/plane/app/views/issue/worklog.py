@@ -320,6 +320,11 @@ class WorkspaceWorklogLogEndpoint(BaseAPIView):
         actor_id = request.GET.get("actor_id")
         if actor_id:
             worklogs = worklogs.filter(actor_id=actor_id)
+        actor_ids = request.GET.get("actor_ids")
+        if actor_ids:
+            parsed_actor_ids = [value.strip() for value in actor_ids.split(",") if value.strip()]
+            if parsed_actor_ids:
+                worklogs = worklogs.filter(actor_id__in=parsed_actor_ids)
 
         date_from = parse_date(request.GET.get("date_from", "")) if request.GET.get("date_from") else None
         date_to = parse_date(request.GET.get("date_to", "")) if request.GET.get("date_to") else None

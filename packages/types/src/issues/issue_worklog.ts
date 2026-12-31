@@ -157,6 +157,7 @@ export type TWorkspaceWorklogLogResponse = {
 export type TWorkspaceWorklogLogParams = {
   project_id?: string;
   actor_id?: string;
+  actor_ids?: string;
   date_from?: string;
   date_to?: string;
   order_by?: string;
